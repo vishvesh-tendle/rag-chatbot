@@ -1,0 +1,30 @@
+# Run both services locally:  docker compose up --build
+# API docs: http://localhost:8000/docs      Chat UI: http://localhost:8501
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      HF_HOME: /models
+    volumes:
+      - rag_data:/data      # Chroma index, SQLite, uploaded files
+      - hf_cache:/models    # downloaded embedding model, so it isn't re-fetched
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  ui:
+    build: .
+    command: ["streamlit", "run", "ui/streamlit_app.py",
+              "--server.address", "0.0.0.0", "--server.port", "8501",
+              "--browser.gatherUsageStats", "false"]
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8501:8501"
+
+volumes:
+  rag_data:
+  hf_cache:

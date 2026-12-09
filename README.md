@@ -1,0 +1,169 @@
+# RAG Chatbot (runs entirely on your machine)
+
+Ask questions about your own documents (PDF, TXT, Markdown, CSV, DOCX). The app finds the
+most relevant passages, gives them to an LLM, and answers with the sources it used.
+
+- **UI:** Streamlit (chat, upload, settings pages)
+- **Backend:** FastAPI
+- **Vector store:** ChromaDB, stored in `data/chroma/` (no server, no account)
+- **Document list and original files:** SQLite + `data/uploads/`
+- **Embeddings:** local `all-MiniLM-L6-v2` by default (free, no key)
+- **Answers:** OpenAI `gpt-4.1-nano`, or a local model through Ollama (fully offline)
+
+```
+Streamlit UI  --HTTP-->  FastAPI  -->  RAG pipeline  -->  Chroma (vectors) + SQLite/files
+                                            |
+                                            +--> LLM (OpenAI or local Ollama)
+```
+
+## Quick start
+
+Requires Python 3.11.
+
+```bash
+cd rag-chatbot
+python3.11 -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt      # large: includes PyTorch
+
+cp .env.example .env                 # Windows: copy .env.example .env
+# edit .env and set OPENAI_API_KEY (or see "Fully offline" below)
+
+python -m scripts.ingest_documents   # optional: index the 6 sample policy files
+python -m scripts.run_all            # starts the API and the UI
+```
+
+Open **http://localhost:8501**. API docs are at http://localhost:8000/docs. Press Ctrl+C to stop both.
+
+The first question (or upload) downloads the embedding model (about 90 MB) and loads it, so it
+takes a little longer. After that it is cached on disk.
+
+Try with the sample files: *"How many days of annual leave do employees get?"*,
+*"Can I work from home?"*, *"What is the learning budget?"*, or something that is not in the
+documents (*"Which health insurance provider do we use?"*) to see it say it doesn't know.
+
+## Fully offline (no OpenAI)
+
+Install [Ollama](https://ollama.com), then:
+
+```bash
+ollama pull llama3.2
+```
+
+In `.env`, leave `OPENAI_API_KEY` empty and set:
+
+```
+LLM_BASE_URL=http://localhost:11434/v1
+CHAT_MODEL=llama3.2
+```
+
+Embeddings already run locally, so no data leaves your machine.
+
+## Configuration (`.env`)
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | empty | Key for OpenAI answers (and OpenAI embeddings if chosen) |
+| `LLM_BASE_URL` | empty | OpenAI-compatible local server, e.g. Ollama |
+| `CHAT_MODEL` | `gpt-4.1-nano` | Model that writes the answer |
+| `EMBEDDING_PROVIDER` | `huggingface` | `huggingface` (local) or `openai` |
+| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `500` / `50` | Characters per chunk and overlap |
+| `TOP_K` | `3` | Chunks sent to the LLM |
+| `SIMILARITY_THRESHOLD` | `0.0` | Minimum cosine similarity (0 to 1) |
+| `DATA_DIR` | `./data` | Where the index, database and uploads live |
+| `MAX_UPLOAD_MB` | `20` | Upload size limit |
+
+Top-K, threshold and chunking can also be changed live on the **RAG Settings** page. Don't pick a
+threshold by guessing: check scores on real questions from your own documents first.
+
+## Changing the embedding model
+
+Vectors made by one model can't be searched with another. If you change `EMBEDDING_PROVIDER` or
+`EMBEDDING_MODEL`, the API answers with a clear error until you rebuild the index from the
+files you uploaded:
+
+```bash
+python -m scripts.create_embeddings
+```
+
+## Project layout
+
+```
+app/
+  config.py                 settings from .env
+  rag/                      one file per RAG concept (notebooks 01-05)
+    document_loader.py        02  loading and light cleaning
+    chunk_config.py           03  chunk size / overlap
+    chunking.py               03  recursive splitting, chunk ids
+    embeddings.py             04  document and query embeddings
+    vector_search.py          05  index chunks, vector search
+    similarity_search.py      05  Top-K, threshold, Hit Rate@K
+    context_injection.py      01  retrieved chunks -> prompt
+    rag_pipeline.py           01  indexing flow + question-answering flow
+  database/                 chroma_client, vector_store, repositories (SQLite + files)
+  llm/                      client.py (models), prompts.py
+  services/                 ingestion_service, chat_service
+  models/                   Pydantic request/response models
+  api/                      FastAPI app and routes (chat, documents, health)
+ui/                         Streamlit app, pages/, components/, api_client.py
+scripts/                    ingest_documents, create_embeddings, run_all
+data/sample/                six small policy files for trying it out
+tests/                      pytest suite
+```
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Status, counts, active models, default settings |
+| POST | `/documents/upload` | Upload and index a file (optional `chunk_size`, `chunk_overlap`) |
+| GET | `/documents` | List indexed documents |
+| DELETE | `/documents/{id}` | Delete a document, its chunks and its stored file |
+| POST | `/chat` | `{"question": ..., "top_k": ..., "threshold": ..., "filter": {...}}` |
+
+`filter` matches chunk metadata, for example `{"source": "leave_policy.txt"}`.
+
+## Tests
+
+```bash
+python -m pytest -v
+```
+
+The tests use a small fake embedding model and a fake LLM, so they run in seconds without a
+download or an API key. They check loading, chunking, storage, retrieval, deletion, the model-change
+guard and every API endpoint. They do not measure answer quality with the real model. To check
+that the real embedding model ranks related sentences correctly:
+
+```bash
+RAG_TEST_REAL_EMBEDDINGS=1 python -m pytest tests/test_embeddings.py -v
+```
+
+## Docker (optional)
+
+```bash
+docker compose up --build
+```
+
+UI on http://localhost:8501, API on http://localhost:8000. The index and uploads persist in a Docker
+volume. Make sure `.env` exists first.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| "Backend offline" in the sidebar | Start it: `python -m scripts.run_all` (or `uvicorn app.api.main:app --port 8000`) |
+| 503 "No LLM configured" | Set `OPENAI_API_KEY` or `LLM_BASE_URL` in `.env`, then restart |
+| 503 "Could not load embedding model" | The first run needs internet to download it once; check the `sentence-transformers` install |
+| 409 "index was built with ..." | You changed the embedding model; run `python -m scripts.create_embeddings` |
+| `TypeError: get_logger() takes 1 positional argument` | OpenTelemetry 1.46 with FastAPI 0.165; `requirements.txt` pins it below 1.46 |
+| PDF uploads with "No extractable text" | Scanned PDF; run OCR first (e.g. `ocrmypdf`) |
+| Every answer is "I don't know" | Lower the threshold on RAG Settings; check the document actually contains the answer |
+| `NameError: name 'nn' is not defined` or missing `sentence_transformers` | Use a fresh venv; don't mix global packages. Don't install TensorFlow or Keras |
+
+## Notes
+
+- Everything is stored under `data/`. Delete `data/chroma`, `data/uploads` and `data/app.db` to start fresh.
+- The API only accepts browser requests from the local UI. If you expose it beyond your own
+  machine, add authentication first; there is none.

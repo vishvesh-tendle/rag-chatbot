@@ -1,0 +1,6 @@
+INFORMATION SECURITY POLICY
+
+Employees must protect company information and customer data.
+Passwords must not be shared with other employees.
+Company laptops should be locked whenever they are left unattended.
+Suspected security incidents must be reported to the security team immediately.

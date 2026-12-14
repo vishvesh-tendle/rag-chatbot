@@ -264,3 +264,63 @@ def make_docx(paragraphs: list[str]) -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+# ---- sign-in -------------------------------------------------------------------------------
+
+class Signer:
+    """Issues tokens the way Supabase Auth would, from a throwaway key pair."""
+
+    SUPABASE_URL = "https://test-project.supabase.co"
+
+    def __init__(self):
+        import jwt
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        self.jwt = jwt
+        self.private_key = ec.generate_private_key(ec.SECP256R1())
+        self.kid = "test-key-1"
+        jwk = jwt.algorithms.ECAlgorithm.to_jwk(self.private_key.public_key(), as_dict=True)
+        self.jwk = {**jwk, "kid": self.kid, "alg": "ES256", "use": "sig"}
+        self.jwks = {"keys": [self.jwk]}
+        self.fetches = 0
+
+    def fetch(self, url):
+        self.fetches += 1
+        return self.jwks
+
+    def claims(self, user_id=None, **overrides):
+        import time
+
+        now = int(time.time())
+        base = {"sub": user_id or str(uuid.uuid4()), "aud": "authenticated", "role": "authenticated",
+                "iss": f"{self.SUPABASE_URL}/auth/v1", "iat": now, "exp": now + 3600,
+                "email": "someone@example.test"}
+        base.update(overrides)
+        return {k: v for k, v in base.items() if v is not None}
+
+    def make(self, claims=None, key=None, alg="ES256", headers=None):
+        hdr = {"kid": self.kid, **(headers or {})}
+        return self.jwt.encode(claims if claims is not None else self.claims(), key or self.private_key,
+                               algorithm=alg, headers=hdr)
+
+    def token(self, user_id=None, **overrides):
+        return self.make(self.claims(user_id, **overrides))
+
+    def header(self, user_id=None, **overrides):
+        return {"Authorization": f"Bearer {self.token(user_id, **overrides)}"}
+
+
+@pytest.fixture
+def signer(monkeypatch):
+    pytest.importorskip("jwt")
+    pytest.importorskip("cryptography")
+    from app.config import get_settings
+    from app.security import jwt_auth
+
+    s = Signer()
+    monkeypatch.setenv("SUPABASE_URL", Signer.SUPABASE_URL)
+    monkeypatch.setattr(jwt_auth, "fetch_jwks", s.fetch)
+    jwt_auth.reset_key_cache()
+    get_settings.cache_clear()
+    return s

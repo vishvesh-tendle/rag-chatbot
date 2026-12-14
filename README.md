@@ -91,6 +91,35 @@ TEST_ADMIN_DATABASE_URL=postgresql://postgres:<password>@localhost:5432/postgres
 
 Without it those tests are skipped and everything else runs as before.
 
+### Sign-in, limits and logs (everything except the local backend)
+
+With `STORAGE_BACKEND=postgres` the API is for signed-in users only:
+
+- **Sign-in.** Every route except `/health/live` and `/health/ready` needs an
+  `Authorization: Bearer <token>` header holding a Supabase access token. The API checks the
+  signature against your project's published keys (`SUPABASE_URL`), the audience, issuer and expiry.
+  Anything wrong gets the same `401 Sign in required.` Each user only ever sees their own
+  documents, including admins.
+- **Rate limits per user:** 20 questions a minute and 300 a day, 30 uploads an hour, 120 other
+  requests a minute (change them with `RATE_LIMIT_*`). Over the limit gives `429` with a
+  `Retry-After` header. Set `REDIS_URL` (Upstash) so the counts are shared by all server instances;
+  without it each instance counts alone, which is only enough for a single server.
+- **Errors.** Outside `APP_ENV=development` the API returns short generic messages plus a
+  `request_id`; the details are in the server log under that id. The `X-Request-ID` header is
+  on every response.
+- **Logs** are one JSON object per line (plain text in development) with the request id and user
+  id. Tokens, API keys, passwords and connection strings are replaced before anything is written.
+- **Production check.** With `APP_ENV=production` the API refuses to start unless sign-in,
+  rate limits, `REDIS_URL`, `SUPABASE_URL` and https-only `CORS_ORIGINS` are set, and it hides
+  `/docs`.
+- The local backend is unchanged: no sign-in, no limits, the Streamlit UI works as before. The
+  Streamlit UI cannot sign in, so it is for the local backend only; the Next.js app (Phase 4) is
+  the UI for the hosted version.
+
+Answers are cleaned before they are returned: links, images, HTML and bare URLs are removed,
+so a hostile document cannot make an answer send data to another site. Retrieved text is also
+fenced in `<context>` tags and the model is told to treat it as data (a mitigation, not a guarantee).
+
 ## Fully offline (no OpenAI)
 
 Install [Ollama](https://ollama.com), then:
@@ -124,6 +153,14 @@ Embeddings already run locally, so no data leaves your machine.
 | `STORAGE_BACKEND` | `local` | `local` = SQLite + files + ChromaDB. `postgres` = Postgres + pgvector (see above). `supabase` (database plus Supabase Storage) comes in Phase 3 |
 | `DATABASE_URL` | empty | Postgres backend only: connection string of the `rag_api` role |
 | `DB_POOL_MAX` | `4` | Postgres backend only: connections per process |
+| `AUTH_MODE` | `auto` | `auto` = sign-in off for `local`, on otherwise. `on` forces it |
+| `SUPABASE_URL` | empty | `https://<project-ref>.supabase.co`; where token keys are fetched |
+| `RATE_LIMIT_MODE` | `auto` | `auto` = on whenever sign-in is on |
+| `RATE_LIMIT_CHAT_PER_MIN` / `_PER_DAY` | `20` / `300` | Questions per user |
+| `RATE_LIMIT_UPLOAD_PER_HOUR` / `RATE_LIMIT_READ_PER_MIN` | `30` / `120` | Uploads and other requests per user |
+| `REDIS_URL` | empty | Shared rate-limit counters (Upstash `rediss://...`) |
+| `CORS_ORIGINS` | the local UI | Comma-separated sites allowed to call the API; https only in production |
+| `LOG_FORMAT` / `LOG_LEVEL` | `auto` / `INFO` | `auto` = text in development, JSON elsewhere |
 | `DATA_DIR` | `./data` | Where the index, database and uploads live |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 

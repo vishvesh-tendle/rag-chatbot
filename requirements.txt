@@ -18,6 +18,10 @@ python-dotenv>=1.2.2,<2
 psycopg[binary]>=3.2,<4
 psycopg-pool>=3.2,<4
 
+# Sign-in (verify Supabase tokens) and rate limits (Upstash Redis)
+PyJWT[crypto]>=2.10,<3
+redis>=5.0,<8
+
 # RAG pipeline (chunking, prompts, OpenAI chat and embeddings)
 openai>=2.45.0,<3
 langchain-core>=1.6.6,<2

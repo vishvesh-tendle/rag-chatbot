@@ -6,7 +6,7 @@ B. Question answering: Retrieve -> Inject context -> LLM    (answer)
 from langchain_core.documents import Document
 
 from app.llm import client
-from app.llm.prompts import NO_ANSWER
+from app.llm.prompts import NO_ANSWER, sanitise_answer
 from app.models.chat import ChatResponse
 from app.rag.chunk_config import ChunkConfig
 from app.rag.chunking import split_documents
@@ -29,4 +29,4 @@ def answer(question: str, k: int | None = None, threshold: float | None = None,
         return ChatResponse(question=question, answer=NO_ANSWER, sources=[])
 
     response = client.get_chat_model().invoke(build_prompt(question, chunks))
-    return ChatResponse(question=question, answer=str(response.content), sources=chunks)
+    return ChatResponse(question=question, answer=sanitise_answer(str(response.content)), sources=chunks)

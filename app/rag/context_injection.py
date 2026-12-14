@@ -1,5 +1,5 @@
 """Context injection (notebook 01, sections 15-16): retrieved chunks -> prompt."""
-from app.llm.prompts import RAG_PROMPT
+from app.llm.prompts import RAG_PROMPT, neutralise_fences
 from app.models.chunk import RetrievedChunk
 
 
@@ -9,7 +9,7 @@ def format_context(chunks: list[RetrievedChunk]) -> str:
         src = c.metadata.get("source", "unknown")
         page = c.metadata.get("page")
         label = f"{src}, page {page}" if page else str(src)
-        parts.append(f"[Source {i}: {label}]\n{c.content}")
+        parts.append(f"[Source {i}: {neutralise_fences(str(label))}]\n{neutralise_fences(c.content)}")
     return "\n\n".join(parts)
 
 

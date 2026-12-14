@@ -33,3 +33,9 @@ def current_owner() -> str:
     if owner is None:
         raise OwnerRequired("No signed-in user: this storage backend needs one.")
     return owner
+
+
+def bind_owner(user_id: str | uuid.UUID | None) -> None:
+    """Set the owner for the rest of the current request (the sign-in check calls this).
+    Each request runs in its own context, so no reset is needed."""
+    _owner.set(None if user_id is None else normalise(user_id))

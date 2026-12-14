@@ -1,78 +1,58 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from openai import APIConnectionError, APIStatusError
 
-from app.api.routes import chat, documents, health
+from app.api import errors
+from app.api.auth import require_user
+from app.api.routes import chat, documents, health, probes
+from app.config import get_settings
 from app.database.repositories import init_db
-from app.database.errors import BackendNotAvailable, EmbeddingModelMismatch, InvalidFilter, OwnerRequired
-from app.llm.client import EmbeddingModelUnavailable, LLMNotConfigured
+from app.observability import RequestContextMiddleware, configure_logging
+from app.security import startup
+
+log = logging.getLogger("rag.app")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()  # creates data/uploads and the SQLite table on first run
+    s = get_settings()
+    configure_logging(s.json_logs, s.log_level)
+    startup.check(s)  # production refuses to start with unsafe settings
+    init_db()  # local backend: creates data/uploads and the SQLite table on first run
+    log.info("started", extra={"fields": {"env": s.app_env, "backend": s.storage_backend,
+                                          "auth": s.auth_enabled, "rate_limits": s.rate_limits_enabled}})
     yield
 
 
-app = FastAPI(title="RAG Chatbot API", version="1.0", lifespan=lifespan)
+def create_app() -> FastAPI:
+    s = get_settings()
+    production = s.app_env == "production"
+    app = FastAPI(
+        title="RAG Chatbot API", version="1.0", lifespan=lifespan,
+        # Interactive docs list every route; keep them off where the public can reach them.
+        docs_url=None if production else "/docs",
+        redoc_url=None, openapi_url=None if production else "/openapi.json",
+    )
+    # Added first so it is innermost: CORS answers preflight requests before anything else.
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=s.cors_origin_list,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
+        allow_credentials=False,  # tokens travel in the Authorization header, never in cookies
+    )
+    errors.install(app)
 
-# Local use only. Restrict origins if you ever expose this beyond your machine.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:8501", "http://127.0.0.1:8501"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-
-# Setup problems the user can fix get a readable message instead of "Internal Server Error".
-@app.exception_handler(LLMNotConfigured)
-@app.exception_handler(EmbeddingModelUnavailable)
-@app.exception_handler(BackendNotAvailable)
-async def _service_unavailable(_: Request, exc: Exception):
-    return JSONResponse({"detail": str(exc)}, status_code=503)
-
-
-@app.exception_handler(OwnerRequired)
-async def _sign_in_required(_: Request, exc: Exception):
-    return JSONResponse({"detail": "Sign in required."}, status_code=401)
-
-
-@app.exception_handler(InvalidFilter)
-async def _bad_filter(_: Request, exc: Exception):
-    return JSONResponse({"detail": str(exc)}, status_code=422)
-
-
-@app.exception_handler(EmbeddingModelMismatch)
-async def _index_conflict(_: Request, exc: Exception):
-    return JSONResponse({"detail": str(exc)}, status_code=409)
+    app.include_router(probes.router)  # public: liveness and readiness only
+    protected = [Depends(require_user)]
+    app.include_router(health.router, dependencies=protected)
+    app.include_router(documents.router, dependencies=protected)
+    app.include_router(chat.router, dependencies=protected)
+    return app
 
 
-# The LLM provider rejected or couldn't answer the request (bad key, no credit, model name
-# wrong, Ollama not running). Tell the user what happened instead of "Internal Server Error".
-@app.exception_handler(APIStatusError)
-@app.exception_handler(APIConnectionError)
-async def _llm_provider_error(_: Request, exc: Exception):
-    if isinstance(exc, APIConnectionError):
-        msg = (
-            "Could not reach the LLM server. If you use Ollama, make sure it is running and "
-            "LLM_BASE_URL is correct; otherwise check your internet connection."
-        )
-    else:
-        status = getattr(exc, "status_code", "?")
-        hints = {
-            401: "The API key was rejected. Check OPENAI_API_KEY in .env, then restart.",
-            404: "The model was not found or has been retired. Set CHAT_MODEL in .env to a current model (see platform.openai.com/docs/models), then restart.",
-            429: "Rate limit or no credit left on the API account.",
-        }
-        msg = f"The LLM provider returned an error ({status}). " + hints.get(status, str(exc))
-    return JSONResponse({"detail": msg}, status_code=502)
-
-
-app.include_router(health.router)
-app.include_router(documents.router)
-app.include_router(chat.router)
+app = create_app()

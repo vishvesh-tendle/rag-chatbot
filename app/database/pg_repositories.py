@@ -6,7 +6,10 @@ the queries also name the owner, so a mistake in one layer does not expose anoth
 import uuid
 from pathlib import Path
 
+import psycopg
+
 from app.config import get_settings
+from app.database.errors import OwnerRequired
 from app.database.file_stores import DiskFileStore
 from app.database.owner import current_owner
 from app.database.pg import owner_cursor
@@ -55,15 +58,19 @@ class PgDocuments:
     def create_document(self, document_id: str, filename: str, storage_path: str, file_type: str,
                         chunk_size: int | None, chunk_overlap: int | None) -> dict:
         owner = current_owner()
-        with owner_cursor() as cur:
-            cur.execute(
-                f"insert into public.documents (id, owner_id, filename, storage_path, file_type,"
-                f" status, chunk_size, chunk_overlap, embedding_model)"
-                f" values (%s, %s, %s, %s, %s, 'processing', %s, %s, %s) returning {_COLUMNS}",
-                (document_id, owner, Path(filename).name, storage_path, file_type,
-                 chunk_size, chunk_overlap, embedding_tag()),
-            )
-            return _row(cur.fetchone())
+        try:
+            with owner_cursor() as cur:
+                cur.execute(
+                    f"insert into public.documents (id, owner_id, filename, storage_path, file_type,"
+                    f" status, chunk_size, chunk_overlap, embedding_model)"
+                    f" values (%s, %s, %s, %s, %s, 'processing', %s, %s, %s) returning {_COLUMNS}",
+                    (document_id, owner, Path(filename).name, storage_path, file_type,
+                     chunk_size, chunk_overlap, embedding_tag()),
+                )
+                return _row(cur.fetchone())
+        except psycopg.errors.ForeignKeyViolation as exc:
+            # A token can outlive its account (deleted users keep a valid token until it expires).
+            raise OwnerRequired("This account no longer exists.") from exc
 
     def set_chunk_count(self, document_id: str, count: int) -> None:
         with owner_cursor() as cur:

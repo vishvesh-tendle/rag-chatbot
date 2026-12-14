@@ -74,3 +74,15 @@ def owner_cursor():
             "The database could not be reached. Check DATABASE_URL, that the database is "
             "running, and that you are using the pooled connection string."
         ) from exc
+
+
+def ping() -> None:
+    """Prove the database answers and the schema is there. Needs no user."""
+    try:
+        with get_pool().connection() as conn:
+            row = conn.execute("select to_regclass('public.chunks') as t").fetchone()
+        if row["t"] is None:
+            raise BackendNotAvailable("The database has no schema. Run the migrations.")
+    except (psycopg.OperationalError, PoolTimeout) as exc:
+        log.warning("database ping failed: %s", exc)
+        raise BackendNotAvailable("The database could not be reached.") from exc

@@ -21,6 +21,8 @@ def _raise_for_status(r: httpx.Response) -> None:
         detail = r.json().get("detail", r.text)
     except Exception:
         detail = r.text
+    if isinstance(detail, list):  # validation errors: a list of {"loc": [...], "msg": "..."}
+        detail = "; ".join(f"{'.'.join(str(x) for x in d.get('loc', [])[1:])}: {d.get('msg', 'invalid')}" for d in detail)
     raise ApiError(str(detail))
 
 

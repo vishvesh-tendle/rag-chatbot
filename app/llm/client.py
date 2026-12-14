@@ -41,11 +41,15 @@ def get_embedding_model() -> Embeddings:
             encode_kwargs={"normalize_embeddings": True},
         )
     except Exception as exc:
-        hint = (
-            "The first run downloads the model, so it needs internet access once."
-            if s.embedding_provider == "huggingface"
-            else "Check OPENAI_API_KEY."
-        )
+        if isinstance(exc, ImportError):
+            hint = (
+                "A package is missing. For local models run: pip install -r requirements-local.txt. "
+                "For OpenAI embeddings set EMBEDDING_PROVIDER=openai and EMBEDDING_MODEL=text-embedding-3-small."
+            )
+        elif s.embedding_provider == "huggingface":
+            hint = "The first run downloads the model, so it needs internet access once."
+        else:
+            hint = "Check OPENAI_API_KEY."
         raise EmbeddingModelUnavailable(
             f"Could not load embedding model '{s.embedding_model}' ({s.embedding_provider}): "
             f"{exc} {hint}"
@@ -55,7 +59,7 @@ def get_embedding_model() -> Embeddings:
 @lru_cache
 def get_chat_model() -> ChatOpenAI:
     s = get_settings()
-    if not s.openai_api_key and not s.llm_base_url:
+    if not llm_configured():
         raise LLMNotConfigured(
             "No LLM configured. Set OPENAI_API_KEY in .env, or set LLM_BASE_URL to a local "
             "OpenAI-compatible server such as Ollama (http://localhost:11434/v1)."
@@ -64,10 +68,15 @@ def get_chat_model() -> ChatOpenAI:
     if s.llm_base_url:
         kwargs["base_url"] = s.llm_base_url
     # Local servers ignore the key but the client requires a non-empty one.
-    kwargs["api_key"] = s.openai_api_key or "not-needed"
+    kwargs["api_key"] = s.openai_api_key if _real_key(s.openai_api_key) else "not-needed"
     return ChatOpenAI(**kwargs)
+
+
+def _real_key(key: str) -> bool:
+    # `.env.example` ships with the placeholder "sk-..."; don't treat that as a key.
+    return bool(key) and not key.strip().endswith("...")
 
 
 def llm_configured() -> bool:
     s = get_settings()
-    return bool(s.openai_api_key or s.llm_base_url)
+    return _real_key(s.openai_api_key) or bool(s.llm_base_url)

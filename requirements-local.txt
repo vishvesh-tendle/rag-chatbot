@@ -1,0 +1,36 @@
+###########################################################
+# Local development: the API, the Streamlit UI and the fully local models
+# (ChromaDB + SQLite storage, MiniLM embeddings). Python 3.11.x.
+#
+#   pip install -r requirements-local.txt
+#
+# This is a large install because of PyTorch. For the full course-notebook
+# environment use requirements-course.txt instead.
+###########################################################
+
+-r requirements.txt
+
+# Run the API and the UI
+uvicorn[standard]>=0.30
+httpx>=0.27
+streamlit>=1.38
+
+# Local storage and models (not installed on Vercel)
+chromadb==1.0.20
+langchain-huggingface==1.2.2
+sentence-transformers==3.4.1
+transformers==4.48.3
+torch==2.6.0
+numpy==1.26.4
+
+# FastAPI 0.165 breaks on every request with OpenTelemetry 1.46
+# (TypeError: get_logger() takes 1 positional argument). Keep these below 1.46.
+opentelemetry-api<1.46
+opentelemetry-sdk<1.46
+opentelemetry-exporter-otlp-proto-grpc<1.46
+
+# Streamlit installs pyarrow; pyarrow 26+ needs NumPy 2 but numpy is pinned to 1.26.4 above
+# (ImportError: pyarrow requires NumPy 2.0 or newer). Keep it below 26.
+pyarrow<26
+
+# Do NOT install: tensorflow, tensorflow-macos, tensorflow-metal, keras, tf-keras

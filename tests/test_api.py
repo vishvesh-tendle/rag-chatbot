@@ -151,3 +151,38 @@ def test_uploaded_filename_cannot_escape_the_uploads_folder(api):
     assert r.status_code == 200
     stored = list(get_settings().uploads_dir.rglob("evil.txt"))
     assert len(stored) == 1 and get_settings().uploads_dir in stored[0].parents
+
+
+def test_llm_provider_errors_are_clear_502s(api, monkeypatch):
+    import httpx
+    from openai import APIConnectionError, AuthenticationError
+
+    from app.rag import rag_pipeline
+
+    path = SAMPLE_DIR / "leave_policy.txt"
+    assert _upload(api, path.name, path.read_bytes()).status_code == 200
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+
+    def bad_key(*a, **k):
+        raise AuthenticationError("bad key", response=httpx.Response(401, request=request), body=None)
+
+    monkeypatch.setattr(rag_pipeline, "answer", bad_key)
+    from app.services import chat_service
+
+    monkeypatch.setattr(chat_service, "answer", bad_key)
+    r = api.post("/chat", json={"question": "How many days of paid annual leave?"})
+    assert r.status_code == 502 and "OPENAI_API_KEY" in r.json()["detail"]
+
+    def no_server(*a, **k):
+        raise APIConnectionError(request=request)
+
+    monkeypatch.setattr(chat_service, "answer", no_server)
+    r = api.post("/chat", json={"question": "How many days of paid annual leave?"})
+    assert r.status_code == 502 and "Ollama" in r.json()["detail"]
+
+
+def test_placeholder_api_key_counts_as_not_configured(monkeypatch):
+    from app.llm import client
+
+    monkeypatch.setattr(client, "get_settings", lambda: type("S", (), {"openai_api_key": "sk-...", "llm_base_url": ""})())
+    assert client.llm_configured() is False

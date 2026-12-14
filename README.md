@@ -8,7 +8,7 @@ most relevant passages, gives them to an LLM, and answers with the sources it us
 - **Vector store:** ChromaDB, stored in `data/chroma/` (no server, no account)
 - **Document list and original files:** SQLite + `data/uploads/`
 - **Embeddings:** local `all-MiniLM-L6-v2` by default (free, no key)
-- **Answers:** OpenAI `gpt-4.1-nano`, or a local model through Ollama (fully offline)
+- **Answers:** OpenAI `gpt-5.4-nano`, or a local model through Ollama (fully offline)
 
 ```
 Streamlit UI  --HTTP-->  FastAPI  -->  RAG pipeline  -->  Chroma (vectors) + SQLite/files
@@ -25,7 +25,7 @@ cd rag-chatbot
 python3.11 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt      # large: includes PyTorch
+pip install -r requirements-local.txt   # large: includes PyTorch
 
 cp .env.example .env                 # Windows: copy .env.example .env
 # edit .env and set OPENAI_API_KEY (or see "Fully offline" below)
@@ -33,6 +33,16 @@ cp .env.example .env                 # Windows: copy .env.example .env
 python -m scripts.ingest_documents   # optional: index the 6 sample policy files
 python -m scripts.run_all            # starts the API and the UI
 ```
+
+### Which requirements file?
+
+| File | Use it for |
+| --- | --- |
+| `requirements-local.txt` | Running the app on your machine: API, Streamlit UI, local models (default) |
+| `requirements-dev.txt` | The above plus pytest and pip-audit |
+| `requirements.txt` | The small production API that gets deployed (no PyTorch, no ChromaDB, no UI) |
+| `requirements-course.txt` | The full course-notebook environment plus the app (the original file) |
+| `requirements.lock` | Exact, hashed versions from the last tested resolution of `requirements.txt` |
 
 Open **http://localhost:8501**. API docs are at http://localhost:8000/docs. Press Ctrl+C to stop both.
 
@@ -66,12 +76,14 @@ Embeddings already run locally, so no data leaves your machine.
 | --- | --- | --- |
 | `OPENAI_API_KEY` | empty | Key for OpenAI answers (and OpenAI embeddings if chosen) |
 | `LLM_BASE_URL` | empty | OpenAI-compatible local server, e.g. Ollama |
-| `CHAT_MODEL` | `gpt-4.1-nano` | Model that writes the answer |
+| `CHAT_MODEL` | `gpt-5.4-nano` | Model that writes the answer |
 | `EMBEDDING_PROVIDER` | `huggingface` | `huggingface` (local) or `openai` |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `500` / `50` | Characters per chunk and overlap |
 | `TOP_K` | `3` | Chunks sent to the LLM |
 | `SIMILARITY_THRESHOLD` | `0.0` | Minimum cosine similarity (0 to 1) |
+| `APP_ENV` | `development` | `development`, `preview` or `production` (used by the cloud deployment) |
+| `STORAGE_BACKEND` | `local` | `local` = SQLite + files + ChromaDB. `supabase` is added in a later phase |
 | `DATA_DIR` | `./data` | Where the index, database and uploads live |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 
@@ -156,8 +168,10 @@ volume. Make sure `.env` exists first.
 | "Backend offline" in the sidebar | Start it: `python -m scripts.run_all` (or `uvicorn app.api.main:app --port 8000`) |
 | 503 "No LLM configured" | Set `OPENAI_API_KEY` or `LLM_BASE_URL` in `.env`, then restart |
 | 503 "Could not load embedding model" | The first run needs internet to download it once; check the `sentence-transformers` install |
+| 502 "API key was rejected" / "Could not reach the LLM server" / "Rate limit" | The key in `.env` is wrong, has no credit, or Ollama isn't running. Fix `.env`, then restart `run_all` |
 | 409 "index was built with ..." | You changed the embedding model; run `python -m scripts.create_embeddings` |
-| `TypeError: get_logger() takes 1 positional argument` | OpenTelemetry 1.46 with FastAPI 0.165; `requirements.txt` pins it below 1.46 |
+| `TypeError: get_logger() takes 1 positional argument` | OpenTelemetry 1.46 with FastAPI 0.165; `requirements-local.txt` pins it below 1.46 |
+| `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4` | Run `pip install "pyarrow<26"` (already pinned in `requirements-local.txt`) |
 | PDF uploads with "No extractable text" | Scanned PDF; run OCR first (e.g. `ocrmypdf`) |
 | Every answer is "I don't know" | Lower the threshold on RAG Settings; check the document actually contains the answer |
 | `NameError: name 'nn' is not defined` or missing `sentence_transformers` | Use a fresh venv; don't mix global packages. Don't install TensorFlow or Keras |

@@ -2,6 +2,7 @@
 so every module sees the same models and chunk parameters."""
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,13 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(50, ge=0)
     top_k: int = Field(3, ge=1, le=20)
     similarity_threshold: float = Field(0.0, ge=-1.0, le=1.0)
+
+    # --- Environment and storage backend ---
+    # development | preview | production (APP_ENV). Later phases use it for error detail,
+    # CORS and logging; it changes nothing yet.
+    app_env: Literal["development", "preview", "production"] = "development"
+    # "local" = SQLite + files + ChromaDB under data_dir. "supabase" arrives in Phase 1.
+    storage_backend: Literal["local", "supabase"] = "local"
 
     # --- Local storage ---
     data_dir: Path = BASE_DIR / "data"

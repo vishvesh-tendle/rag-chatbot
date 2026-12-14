@@ -1,0 +1,5 @@
+# Test and quality tools. Install on top of requirements-local.txt:
+#   pip install -r requirements-local.txt -r requirements-dev.txt
+-r requirements-local.txt
+pytest>=8
+pip-audit>=2.7

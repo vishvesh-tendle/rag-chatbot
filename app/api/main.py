@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError
 
 from app.api.routes import chat, documents, health
 from app.database.repositories import init_db
-from app.database.vector_store import EmbeddingModelMismatch
+from app.database.errors import BackendNotAvailable, EmbeddingModelMismatch
 from app.llm.client import EmbeddingModelUnavailable, LLMNotConfigured
 
 
@@ -32,6 +32,7 @@ app.add_middleware(
 # Setup problems the user can fix get a readable message instead of "Internal Server Error".
 @app.exception_handler(LLMNotConfigured)
 @app.exception_handler(EmbeddingModelUnavailable)
+@app.exception_handler(BackendNotAvailable)
 async def _service_unavailable(_: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=503)
 

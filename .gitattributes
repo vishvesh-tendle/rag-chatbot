@@ -1,0 +1,9 @@
+# Normalise line endings: LF in the repository, native endings in your working copy.
+* text=auto
+# These must stay LF: migration checksums, shell scripts and CI files.
+*.sql text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+requirements*.txt text eol=lf
+requirements.lock text eol=lf

@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError
 
 from app.api.routes import chat, documents, health
 from app.database.repositories import init_db
-from app.database.errors import BackendNotAvailable, EmbeddingModelMismatch
+from app.database.errors import BackendNotAvailable, EmbeddingModelMismatch, InvalidFilter, OwnerRequired
 from app.llm.client import EmbeddingModelUnavailable, LLMNotConfigured
 
 
@@ -35,6 +35,16 @@ app.add_middleware(
 @app.exception_handler(BackendNotAvailable)
 async def _service_unavailable(_: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=503)
+
+
+@app.exception_handler(OwnerRequired)
+async def _sign_in_required(_: Request, exc: Exception):
+    return JSONResponse({"detail": "Sign in required."}, status_code=401)
+
+
+@app.exception_handler(InvalidFilter)
+async def _bad_filter(_: Request, exc: Exception):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
 @app.exception_handler(EmbeddingModelMismatch)

@@ -14,6 +14,10 @@ python-multipart>=0.0.9
 pydantic-settings>=2.4,<3
 python-dotenv>=1.2.2,<2
 
+# Postgres backend (psycopg 3 with the bundled libpq, and its connection pool)
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+
 # RAG pipeline (chunking, prompts, OpenAI chat and embeddings)
 openai>=2.45.0,<3
 langchain-core>=1.6.6,<2

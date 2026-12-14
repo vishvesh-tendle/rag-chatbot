@@ -1,7 +1,9 @@
 """Behaviour every storage backend must have.
 
-Phase 0 runs this against the `local` backend (SQLite + files + Chroma). Phase 1 adds the
-Postgres and Supabase Storage backend to `BACKENDS` and it must pass the same tests.
+Runs against the `local` backend (SQLite + files + Chroma) and the `postgres` backend
+(pgvector). The Postgres runs are skipped unless TEST_ADMIN_DATABASE_URL is set (see conftest).
+Postgres stores 1536-dimension vectors, so the tests' small vectors are zero-padded, which
+leaves cosine similarity unchanged.
 """
 import math
 from types import SimpleNamespace
@@ -11,12 +13,15 @@ from langchain_core.documents import Document
 
 from app.database import backends
 
-BACKENDS = ["local"]
+from .conftest import PaddedVectors
 
 
-@pytest.fixture(params=BACKENDS)
-def backend(request):
-    b = SimpleNamespace(docs=backends.documents(), files=backends.files(), vectors=backends.vectors())
+@pytest.fixture
+def backend(storage_backend):
+    vectors = backends.vectors()
+    if storage_backend == "postgres":
+        vectors = PaddedVectors(vectors)
+    b = SimpleNamespace(name=storage_backend, docs=backends.documents(), files=backends.files(), vectors=vectors)
     b.docs.init_db()
     return b
 
@@ -135,5 +140,5 @@ def test_unavailable_backend_raises_a_clear_error(monkeypatch):
 
     monkeypatch.setenv("STORAGE_BACKEND", "supabase")
     get_settings.cache_clear()
-    with pytest.raises(BackendNotAvailable, match="Phase 1"):
+    with pytest.raises(BackendNotAvailable, match="Phase 3"):
         backends.documents()

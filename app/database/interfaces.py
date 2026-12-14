@@ -1,8 +1,10 @@
 """What the rest of the app may assume about storage, whichever backend is configured.
 
 Three small interfaces. The `local` backend (SQLite + files + Chroma) implements them with
-the modules `local_repositories` and `local_vector_store`; a Postgres and Supabase Storage
-backend arrives in Phase 1. Both must pass `tests/test_backend_contract.py`.
+the modules `local_repositories` and `local_vector_store`; the `postgres` backend (pgvector)
+implements them in `pg_repositories` and `pg_vector_store`. Both pass
+`tests/test_backend_contract.py`. The postgres backend is per user: every call acts for the
+current owner (`owner.py`), so `count()` and `reset_collection()` cover that user's chunks.
 
 Rows are plain dicts with the keys: id, filename, storage_path, file_type, chunk_count,
 chunk_size, chunk_overlap, created_at. Search results are dicts with: id, document_id,

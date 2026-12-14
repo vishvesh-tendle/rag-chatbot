@@ -34,8 +34,18 @@ class Settings(BaseSettings):
     # development | preview | production (APP_ENV). Later phases use it for error detail,
     # CORS and logging; it changes nothing yet.
     app_env: Literal["development", "preview", "production"] = "development"
-    # "local" = SQLite + files + ChromaDB under data_dir. "supabase" arrives in Phase 1.
-    storage_backend: Literal["local", "supabase"] = "local"
+    # "local"    = SQLite + files + ChromaDB under data_dir (default, no setup).
+    # "postgres" = Postgres + pgvector (any Postgres, including a Supabase database);
+    #              uploads still go to disk until Supabase Storage arrives in Phase 3.
+    # "supabase" = Postgres + Supabase Storage; not available yet (Phase 3).
+    storage_backend: Literal["local", "postgres", "supabase"] = "local"
+
+    # --- Postgres backend ---
+    # Connection string of the least-privileged `rag_api` role. On Supabase use the pooled
+    # (transaction mode, port 6543) string. Never the `postgres` superuser.
+    database_url: str = ""
+    db_pool_max: int = Field(4, ge=1, le=20)      # per process; keep small on serverless
+    db_connect_timeout: int = Field(10, ge=1, le=60)
 
     # --- Local storage ---
     data_dir: Path = BASE_DIR / "data"

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # An admin connection to a throwaway Postgres: the tests create and drop their own databases.
+      TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # The deployed set (requirements.txt) plus what the local backend and tests need.
+      # No PyTorch: the tests use hash embeddings and a stub model.
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt chromadb==1.0.20 pytest httpx
+      - name: Tests (local and Postgres backends)
+        run: python -m pytest -q -rs
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit the deployed dependency set
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip install --require-hashes -r requirements.lock
+          pip freeze > frozen.txt
+          pip-audit -r frozen.txt --no-deps --disable-pip

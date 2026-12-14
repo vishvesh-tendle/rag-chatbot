@@ -40,7 +40,7 @@ python -m scripts.run_all            # starts the API and the UI
 | --- | --- |
 | `requirements-local.txt` | Running the app on your machine: API, Streamlit UI, local models (default) |
 | `requirements-dev.txt` | The above plus pytest and pip-audit |
-| `requirements.txt` | The small production API that gets deployed (no PyTorch, no ChromaDB, no UI) |
+| `requirements.txt` | The small production API that gets deployed (no PyTorch, no ChromaDB, no UI); includes the Postgres driver |
 | `requirements-course.txt` | The full course-notebook environment plus the app (the original file) |
 | `requirements.lock` | Exact, hashed versions from the last tested resolution of `requirements.txt` |
 
@@ -52,6 +52,44 @@ takes a little longer. After that it is cached on disk.
 Try with the sample files: *"How many days of annual leave do employees get?"*,
 *"Can I work from home?"*, *"What is the learning budget?"*, or something that is not in the
 documents (*"Which health insurance provider do we use?"*) to see it say it doesn't know.
+
+## Postgres backend (optional, for the Vercel and Supabase deployment)
+
+The default backend needs nothing. A second backend keeps documents and vectors in Postgres
+with pgvector, with one owner per row and row level security. It is what the hosted version
+will use; here you can run it against any Postgres on your machine.
+
+What it needs: a Postgres 15+ with the `vector` extension, an admin connection to apply the
+migrations, and the limited `rag_api` role for the app.
+
+```bash
+pip install -r requirements-local.txt          # includes the Postgres driver
+export RAG_API_PASSWORD='choose-a-password'    # Windows PowerShell: $env:RAG_API_PASSWORD='...'
+python -m scripts.db_migrate --url postgresql://postgres:<admin-password>@localhost:5432/rag \
+    --local-stubs --api-password-env RAG_API_PASSWORD
+# in .env:  STORAGE_BACKEND=postgres
+#           DATABASE_URL=postgresql://rag_api:<password>@localhost:5432/rag
+#           EMBEDDING_PROVIDER=openai   EMBEDDING_MODEL=text-embedding-3-small
+```
+
+- `--local-stubs` creates stand-ins for Supabase's `auth` schema. Use it on plain Postgres only,
+  never on Supabase.
+- The migration runner refuses a database that is not on your machine unless you pass
+  `--allow-remote`. `--dry-run` lists what would be applied. Applied files are checksummed, so
+  an edited migration is refused.
+- Vectors are 1536-dimensional (OpenAI `text-embedding-3-small`). The local MiniLM model
+  (384 dimensions) cannot be used with this backend.
+- Every request acts for one signed-in user. Until sign-in is added (Phase 2) the API answers
+  401 with this backend; the tests and scripts set the user directly.
+
+Run the Postgres tests by giving the test suite an admin connection (it creates and drops its
+own databases):
+
+```bash
+TEST_ADMIN_DATABASE_URL=postgresql://postgres:<password>@localhost:5432/postgres python -m pytest -q
+```
+
+Without it those tests are skipped and everything else runs as before.
 
 ## Fully offline (no OpenAI)
 
@@ -83,7 +121,9 @@ Embeddings already run locally, so no data leaves your machine.
 | `TOP_K` | `3` | Chunks sent to the LLM |
 | `SIMILARITY_THRESHOLD` | `0.0` | Minimum cosine similarity (0 to 1) |
 | `APP_ENV` | `development` | `development`, `preview` or `production` (used by the cloud deployment) |
-| `STORAGE_BACKEND` | `local` | `local` = SQLite + files + ChromaDB. `supabase` is added in a later phase |
+| `STORAGE_BACKEND` | `local` | `local` = SQLite + files + ChromaDB. `postgres` = Postgres + pgvector (see above). `supabase` (database plus Supabase Storage) comes in Phase 3 |
+| `DATABASE_URL` | empty | Postgres backend only: connection string of the `rag_api` role |
+| `DB_POOL_MAX` | `4` | Postgres backend only: connections per process |
 | `DATA_DIR` | `./data` | Where the index, database and uploads live |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 
